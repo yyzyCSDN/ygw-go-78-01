@@ -86,7 +86,11 @@ func (s *Service) Scan() *Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.seq++
-	return SnapshotFromTable(s.table, s.seq)
+	snap := SnapshotFromTable(s.table, s.seq)
+	// Keep the cached snapshot in step with the latest scan so that
+	// Snapshot()/Sweep() never report occupancy older than the table.
+	s.latest = snap
+	return snap
 }
 
 func (s *Service) Apply(snap *Snapshot) error {
@@ -96,7 +100,13 @@ func (s *Service) Apply(snap *Snapshot) error {
 }
 
 func (s *Service) applyLocked(snap *Snapshot) error {
-	for _, entry := range s.latest.Entries {
+	if snap == nil {
+		return nil
+	}
+	// Write back the supplied snapshot, not the cached s.latest. Using the
+	// cached snapshot here reverts fresh occupancy (boundary sections included)
+	// back to whatever was cached when the snapshot was taken.
+	for _, entry := range snap.Entries {
 		rec := &SectionRecord{
 			ID:      entry.Section,
 			State:   entry.State,

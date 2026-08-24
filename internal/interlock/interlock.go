@@ -158,7 +158,12 @@ func (s *Service) OpenSignal(plan model.RoutePlan) error {
 }
 
 func (s *Service) RefreshOccupancy() error {
-	if err := s.track.Apply(s.track.Snapshot()); err != nil {
+	// Scan captures the latest occupancy from the table; Apply writes that
+	// snapshot back. Using Snapshot() here would replay the stale cached
+	// snapshot and revert fresh occupancy (boundary sections included) to the
+	// old clear state, so a section with a train on it reads as clear and a
+	// route can be set against it.
+	if err := s.track.Apply(s.track.Scan()); err != nil {
 		return err
 	}
 	return nil
