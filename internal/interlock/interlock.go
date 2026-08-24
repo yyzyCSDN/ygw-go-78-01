@@ -180,6 +180,14 @@ func (s *Service) UpgradeSignal(id model.SignalID, aspect model.SignalAspect, ru
 	if err := s.signals.Set(id, aspect); err != nil {
 		return err
 	}
+	// 信号机改造改变了咽喉区拓扑，必须同步刷新敌对进路表，
+	// 否则原互斥进路仍按旧规则判定，两条敌对进路会同时办理。
+	s.conflicts.ReplaceAll(rules)
+	s.mu.Lock()
+	if s.onUpgrade != nil {
+		s.onUpgrade()
+	}
+	s.mu.Unlock()
 	return nil
 }
 func (s *Service) EmergencyShutdown(ctx context.Context) error {
