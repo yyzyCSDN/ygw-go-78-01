@@ -1,6 +1,8 @@
 package sw
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -53,5 +55,36 @@ func TestLockUnlock(t *testing.T) {
 	}
 	if machine.State("W1") != model.SwitchIdle {
 		t.Fatalf("state = %v, want idle", machine.State("W1"))
+	}
+}
+
+func TestWaitPositionHonoursContext(t *testing.T) {
+	machine := NewMachine(Config{ThrowDelay: time.Millisecond, ConfirmTimeout: time.Second, PollInterval: time.Millisecond}, okConfirmer{})
+	// W1 is left in Normal; we ask it to wait for Reverse without ever
+	// throwing, so the position never matches.
+	req := model.SwitchRequirement{ID: "W1", Position: model.SwitchReverse}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	err := machine.WaitPosition(ctx, req)
+	if err == nil {
+		t.Fatal("expected timeout error, got nil")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want DeadlineExceeded", err)
+	}
+}
+
+func TestResetClearsMoving(t *testing.T) {
+	machine := NewMachine(Config{ThrowDelay: time.Millisecond, ConfirmTimeout: time.Second, PollInterval: time.Millisecond}, okConfirmer{})
+	req := model.SwitchRequirement{ID: "W1", Position: model.SwitchReverse}
+	if err := machine.ThrowAndConfirm(req); err != nil {
+		t.Fatal(err)
+	}
+	if machine.State("W1") != model.SwitchReverseHeld {
+		t.Fatalf("state = %v, want reverse held", machine.State("W1"))
+	}
+	machine.Reset("W1")
+	if machine.State("W1") != model.SwitchIdle {
+		t.Fatalf("after reset state = %v, want idle", machine.State("W1"))
 	}
 }

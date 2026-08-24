@@ -154,10 +154,16 @@ func (p *Planner) SetRoute(plan model.RoutePlan) error {
 		return err
 	}
 	if err := p.settingFlow(plan); err != nil {
+		// Setting failed (e.g. switch confirmation timeout). Roll the route
+		// back to Idle so it can be set again, and release whatever switch
+		// and interlock resources were already acquired. Without this the
+		// route stays in RouteSetting and blocks every conflicting route,
+		// choking the throat.
+		p.rollbackSetting(plan)
 		return err
 	}
 	if err := p.interlock.VerifySwitchesLocked(plan); err != nil {
-		_ = p.setState(plan.ID, model.RouteIdle)
+		p.rollbackSetting(plan)
 		return err
 	}
 	rec.State = model.RouteLocked
@@ -168,7 +174,7 @@ func (p *Planner) SetRoute(plan model.RoutePlan) error {
 	p.allowedCache[plan.ID] = true
 	p.mu.Unlock()
 	if err := p.interlock.OpenSignal(plan); err != nil {
-		_ = p.setState(plan.ID, model.RouteIdle)
+		p.rollbackSetting(plan)
 		return err
 	}
 	_ = p.writeJournal("route_set", plan.ID, plan.Direction, 0)

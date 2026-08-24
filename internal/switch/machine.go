@@ -102,6 +102,16 @@ func (m *Machine) recordFailure(id model.SwitchID) {
 	m.states[id] = model.SwitchIdle
 }
 
+// Reset forces a switch back to Idle. It is the fail-safe used when a route
+// setting attempt aborts (for example on setting timeout): unlike Unlock it
+// transitions out of SwitchMoving as well, so a switch stuck mid-throw does
+// not keep the throat blocked.
+func (m *Machine) Reset(id model.SwitchID) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.states[id] = model.SwitchIdle
+}
+
 func (m *Machine) throwWithFailSafe(req model.SwitchRequirement) error {
 	if m.states[req.ID] == model.SwitchMoving {
 		return model.ErrSwitchMoving
@@ -159,6 +169,8 @@ func (m *Machine) WaitPosition(ctx context.Context, req model.SwitchRequirement)
 	if poll <= 0 {
 		poll = 5 * time.Millisecond
 	}
+	ticker := time.NewTicker(poll)
+	defer ticker.Stop()
 	for {
 		m.mu.Lock()
 		pos := m.positions[req.ID]
@@ -166,7 +178,11 @@ func (m *Machine) WaitPosition(ctx context.Context, req model.SwitchRequirement)
 		if pos == req.Position {
 			return nil
 		}
-		time.Sleep(poll)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
 	}
 }
 func (m *Machine) ThrowAndConfirm(req model.SwitchRequirement) error {
