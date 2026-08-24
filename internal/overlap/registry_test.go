@@ -42,3 +42,33 @@ func TestRegistryUnlockIdempotent(t *testing.T) {
 		t.Fatal("overlap must be unlocked")
 	}
 }
+
+// TestRegistryLockPersists guards against a regression where Lock copied the
+// stored Section value, mutated the copy, and never wrote it back. That left
+// IsLocked reporting false after a successful Lock, so a neighbouring route's
+// overlap-free check passed and a train could enter the protection section.
+func TestRegistryLockPersists(t *testing.T) {
+	reg := NewRegistry([]Definition{{ID: "OV1", Sections: []model.SectionID{"T6"}}})
+	if reg.IsLocked("OV1") {
+		t.Fatal("overlap must start unlocked")
+	}
+	if err := reg.Lock("OV1", "R1"); err != nil {
+		t.Fatal(err)
+	}
+	if !reg.IsLocked("OV1") {
+		t.Fatal("overlap must be locked after Lock")
+	}
+	if got := reg.Holder("OV1"); got != "R1" {
+		t.Fatalf("holder = %q, want R1", got)
+	}
+	// Unlock must then clear the persisted state.
+	if err := reg.Unlock("OV1"); err != nil {
+		t.Fatal(err)
+	}
+	if reg.IsLocked("OV1") {
+		t.Fatal("overlap must be unlocked after Unlock")
+	}
+	if got := reg.Holder("OV1"); got != "" {
+		t.Fatalf("holder = %q, want empty", got)
+	}
+}

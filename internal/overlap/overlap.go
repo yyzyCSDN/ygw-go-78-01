@@ -50,9 +50,13 @@ func (r *Registry) Lock(id model.OverlapID, holder model.RouteID) error {
 	if sec == nil {
 		return model.ErrUnknownSection
 	}
-	cp := *sec
-	cp.Locked = true
-	cp.Holder = holder
+	// Mutate the stored Section in place. A previous implementation copied the
+	// value (`cp := *sec`), updated the copy, and never wrote it back, so the
+	// lock silently never persisted. That left IsLocked reporting false after a
+	// successful Lock, which is exactly why a neighbouring route's overlap-free
+	// check failed to stop a train from entering the protection section.
+	sec.Locked = true
+	sec.Holder = holder
 	return nil
 }
 func (r *Registry) Unlock(id model.OverlapID) error {
