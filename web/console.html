@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>RailSignalInterlocking 联锁控制台</title>
+<style>
+body { font-family: "Microsoft YaHei", sans-serif; margin: 24px; background: #f4f6f8; color: #222; }
+h1 { font-size: 20px; }
+.panel { background: #fff; border: 1px solid #d9dee3; border-radius: 6px; padding: 12px 16px; margin-bottom: 16px; }
+.panel h2 { font-size: 15px; margin: 0 0 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { border: 1px solid #e2e6ea; padding: 6px 8px; text-align: left; }
+th { background: #eef1f4; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; color: #fff; }
+.green { background: #2f9e44; }
+.red { background: #d6336c; }
+.gray { background: #868e96; }
+button { padding: 6px 12px; margin-right: 8px; border: 1px solid #c6ccd2; background: #fff; border-radius: 4px; cursor: pointer; }
+input, select { padding: 5px 8px; margin-right: 8px; border: 1px solid #c6ccd2; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>RailSignalInterlocking 联锁控制台</h1>
+<div class="panel">
+  <h2>进路办理</h2>
+  <select id="plan"></select>
+  <button id="btnSet">办理进路</button>
+  <button id="btnCancel">取消进路</button>
+  <button id="btnEmergency">紧急关闭</button>
+</div>
+<div class="panel">
+  <h2>进路状态</h2>
+  <table id="routes"><tr><th>进路</th><th>状态</th></tr></table>
+</div>
+<div class="panel">
+  <h2>区段占用</h2>
+  <table id="sections"><tr><th>区段</th><th>状态</th><th>列车</th><th>锁闭</th></tr></table>
+</div>
+<div class="panel">
+  <h2>信号机</h2>
+  <table id="signals"><tr><th>信号机</th><th>显示</th></tr></table>
+</div>
+<script>
+const plans = [
+  { id: "R1", signal: "S1", overlap: "OV1", sections: ["T1", "T2", "T3"], switches: [{ id: "W1", position: "normal" }], direction: "up", priority: 1, approach: true },
+  { id: "R2", signal: "S2", overlap: "", sections: ["T3", "T4"], switches: [{ id: "W2", position: "reverse" }], direction: "down", priority: 2, approach: false },
+  { id: "R3", signal: "S3", overlap: "OV1", sections: ["T5", "T6"], switches: [{ id: "W1", position: "reverse" }], direction: "up", priority: 1, approach: false }
+];
+const planSelect = document.getElementById("plan");
+plans.forEach(p => { const o = document.createElement("option"); o.value = p.id; o.text = p.id; planSelect.appendChild(o); });
+async function post(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) { const data = await res.json(); alert(data.error || "请求失败"); }
+  refresh();
+}
+function badge(text) { return '<span class="badge ' + (text === "occupied" || text === "locked" || text === "proceed" ? "red" : text === "clear" ? "green" : "gray") + '">' + text + "</span>"; }
+async function refresh() {
+  let routes = await (await fetch("/api/v1/routes")).json();
+  let tr = "";
+  routes.forEach(r => { tr += "<tr><td>" + r.id + "</td><td>" + badge(r.state) + "</td></tr>"; });
+  document.getElementById("routes").innerHTML = "<tr><th>进路</th><th>状态</th></tr>" + tr;
+  let sections = await (await fetch("/api/v1/sections")).json();
+  let ts = "";
+  sections.forEach(s => { ts += "<tr><td>" + s.id + "</td><td>" + badge(s.state) + "</td><td>" + (s.train_id || "") + "</td><td>" + (s.locked ? "是" : "否") + "</td></tr>"; });
+  document.getElementById("sections").innerHTML = "<tr><th>区段</th><th>状态</th><th>列车</th><th>锁闭</th></tr>" + ts;
+  let signals = await (await fetch("/api/v1/signals")).json();
+  let tg = "";
+  signals.forEach(s => { tg += "<tr><td>" + s.id + "</td><td>" + badge(s.aspect) + "</td></tr>"; });
+  document.getElementById("signals").innerHTML = "<tr><th>信号机</th><th>显示</th></tr>" + tg;
+}
+document.getElementById("btnSet").onclick = () => {
+  const p = plans.find(x => x.id === planSelect.value);
+  post("/api/v1/routes", p);
+};
+document.getElementById("btnCancel").onclick = () => post("/api/v1/routes/" + planSelect.value + "/cancel", {});
+document.getElementById("btnEmergency").onclick = () => post("/api/v1/emergency", {});
+refresh();
+</script>
+</body>
+</html>
